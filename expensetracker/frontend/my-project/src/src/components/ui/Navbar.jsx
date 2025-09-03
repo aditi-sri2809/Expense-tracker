@@ -34,7 +34,7 @@ const Navbar = () => {
     }
     return (
         <div className='border-b border-gray-300'>
-            <div className='flex items-center justify-between max-w-4xl mx-auto h-16'>
+            <div className='flex items-center justify-between max-w-4xl mx-auto h-16 ml-[10px]'>
                 <Logo />
                 {
                     user ? (

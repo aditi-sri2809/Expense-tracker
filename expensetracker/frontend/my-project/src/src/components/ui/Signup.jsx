@@ -52,43 +52,47 @@ const Signup = () => {
         <div className="flex items-center justify-center w-screen h-screen">
             <form
                 onSubmit={handleSubmit}
-                className="w-1/3 max-w-lg px-12 py-10 bg-white shadow-lg rounded-lg border border-gray-200"
+                className="w-2/5  h-[300px] max-w-xl px-14 py-12 bg-white shadow-gray-10xl  border border-black-300"
+
             >
-                <div className="w-full flex justify-center mb-5">
+                <div className="w-full flex justify-center m-[10px]">
                     <Logo />
                 </div>
 
-                <div className="mb-3">
+                <div className="mb-3 flex ml-[50px]">
                     <Label>Full name :</Label>
                     <Input
                         type="text"
                         name="fullname"
                         value={input.fullname}
                         onChange={handleInput}
+                        className="w-[300px] m-[5px]"
                     />
                 </div>
 
-                <div className="mb-3">
+                <div className="mb-3 flex ml-[50px]">
                     <Label>Email :</Label>
                     <Input
                         type="email"
                         name="email"
                         value={input.email}
                         onChange={handleInput}
+                        className="w-[300px] m-[5px]"
                     />
                 </div>
 
-                <div className="mb-3">
+                <div className="mb-3 flex ml-[50px]">
                     <Label>Password :</Label>
                     <Input
                         type="password"
                         name="password"
                         value={input.password}
                         onChange={handleInput}
+                        className="w-[300px] m-[5px]"
                     />
                 </div>
 
-                <Button className="w-full my-5">Signup</Button>
+                <Button className="w-[100px] ml-[220px] mt-[30px]">Signup</Button>
 
                 <p className="text-sm text-center">
                     Already have an account?{" "}

@@ -75,7 +75,7 @@ const ExpenseTable = () => {
   }, 0);
 
   return (
-    <Table>
+    <Table className="w-[800px] ml-[90px]">
       <TableCaption>A list of your recent expenses.</TableCaption>
       <TableHeader>
         <TableRow>
