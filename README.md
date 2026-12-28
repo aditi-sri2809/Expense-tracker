@@ -24,6 +24,6 @@ npm run build
 ```
 
 ## Vercel
-Use a separate Vercel project with Root Directory `expensetracker`. The vercel.json installs and builds the frontend and hosts the same-origin API function. Add new `MONGO_URI` and `SECRET_KEY` environment variables privately in the project settings before deploying. Use a dedicated database and database user; do not reuse another project's credentials.
+Use a separate Vercel project with Root Directory `expensetracker`. The vercel.json installs and builds the frontend and hosts the same-origin API function. Add `SECRET_KEY` and either `MONGO_URI` or the MongoDB Atlas Marketplace's automatically injected `MONGODB_URI` privately before deploying. The Marketplace connection defaults to the dedicated `expense_tracker` database (override through `MONGODB_DB` only if required). Use a dedicated database and database user; do not reuse another project's credentials.
 
 The original repository committed a .env file, so rotate exposed credentials and remove it from the repository. Removing it from a branch does not erase prior history; review history remediation with the repository owner. Never add .env or node_modules to Git.

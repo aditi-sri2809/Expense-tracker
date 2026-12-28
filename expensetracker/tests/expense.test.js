@@ -39,3 +39,11 @@ test("authentication validates JWT and rejects absent or invalid cookies",()=>{
  let called=false;isAuthenticated(req,response,()=>{called=true;});assert.equal(called,true);assert.equal(req.userId,owner);
  const invalid=res();isAuthenticated({cookies:{}},invalid,()=>assert.fail("must reject"));assert.equal(invalid.code,401);
 });
+
+test("accepts the MongoDB Atlas Marketplace variable and isolates the database",async ()=>{
+ const {mongoConfig}=await import("../backened/database/db.js");
+ assert.equal(mongoConfig({MONGODB_URI:"mongodb://localhost"}).options.dbName,"expense_tracker");
+ assert.equal(mongoConfig({MONGO_URI:"mongodb://localhost/existing"}).uri,"mongodb://localhost/existing");
+ assert.equal(mongoConfig({MONGO_URI:"mongodb://localhost/existing"}).options.dbName,undefined);
+ assert.throws(()=>mongoConfig({}));
+});
