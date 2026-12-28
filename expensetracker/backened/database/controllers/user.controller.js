@@ -1,107 +1,35 @@
 import { User } from "../../models/user.models.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-
-export const register = async (req, res) => {
+const cookieOptions = () => ({ httpOnly:true, secure:process.env.NODE_ENV==="production" || Boolean(process.env.VERCEL), sameSite:"lax", path:"/" });
+const publicUser = ({_id,fullname,email}) => ({_id,fullname,email});
+const fail = (res,status,message) => res.status(status).json({success:false,message});
+const normalizeEmail = email => typeof email==="string" ? email.trim().toLowerCase() : "";
+export async function register(req,res,next) {
+  const {fullname,password} = req.body || {};
+  const email=normalizeEmail(req.body?.email);
+  if (typeof fullname!=="string" || !fullname.trim() || fullname.trim().length>100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length>254 || typeof password!=="string" || password.length<8 || Buffer.byteLength(password,"utf8")>72) return fail(res,400,"Enter a valid name, email and password (at least 8 characters; maximum 72 bytes).");
   try {
-    const { fullname, email, password } = req.body;
-
-    if (!fullname || !email || !password) {
-      return res.status(400).json({
-        message: "All fields are mandatory",
-        success: false,
-      });
-    }
-
-    const user = await User.findOne({ email });
-    if (user) {
-      return res.status(400).json({
-        message: "User already exists with this email",
-        success: false,
-      });
-    }
-
-    const hashedPassword = await bcrypt.hash(password, 10);
-    await User.create({
-      fullname,
-      email,
-      password: hashedPassword,
-    });
-
-    return res.status(200).json({
-      message: "Account created successfully",
-      success: true,
-    });
-  } catch (error) {
-    console.log(error);
-    res.status(500).json({ message: "Server error", success: false });
-  }
-};
-
-export const login = async (req, res) => {
+    if (await User.exists({email})) return fail(res,409,"This email is already registered.");
+    await User.create({fullname:fullname.trim(),email,password:await bcrypt.hash(password,12)});
+    res.status(201).json({success:true,message:"Account created. Please sign in."});
+  } catch(error) { if(error.code===11000) return fail(res,409,"This email is already registered."); next(error); }
+}
+export async function login(req,res,next) {
+  const email=normalizeEmail(req.body?.email), password=req.body?.password;
+  if (!email || typeof password!=="string" || Buffer.byteLength(password,"utf8")>72) return fail(res,400,"Enter your email and password.");
   try {
-    const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({
-        message: "All fields are mandatory",
-        success: false,
-      });
-    }
-
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(400).json({
-        message: "Incorrect email or password",
-        success: false,
-      });
-    }
-
-    const isPasswordMatch = await bcrypt.compare(password, user.password);
-    if (!isPasswordMatch) {
-      return res.status(400).json({
-        message: "Incorrect email or password",
-        success: false,
-      });
-    }
-
-    const tokenData = { userId: user._id };
-    const token = await jwt.sign(tokenData, process.env.SECRET_KEY, {
-      expiresIn: "30d",
-    });
-
-    return res
-      .status(200)
-      .cookie("token", token, {
-        maxAge: 30 * 24 * 60 * 60 * 1000,
-        httpOnly: true,
-        sameSite: "strict",
-      })
-      .json({
-        message: `Welcome back ${user.fullname}`,
-        user: {
-          _id: user._id,
-          fullname: user.fullname,
-          email: user.email,
-        },
-        success: true,
-      });
-  } catch (error) {
-    console.log(error);
-    res.status(500).json({ message: "Server error", success: false });
-  }
-};
-
-export const logout = async (req, res) => {
+    const user=await User.findOne({email}).select("+password");
+    if (!user || !(await bcrypt.compare(password,user.password))) return fail(res,401,"Incorrect email or password.");
+    const token=jwt.sign({userId:user._id.toString()},process.env.SECRET_KEY,{algorithm:"HS256",expiresIn:"7d"});
+    res.cookie("token",token,{...cookieOptions(),maxAge:7*24*60*60*1000}).json({success:true,user:publicUser(user),message:"Welcome back!"});
+  } catch(error) { next(error); }
+}
+export async function me(req,res,next) {
   try {
-    return res
-      .status(200)
-      .cookie("token", "", { maxAge: 0 })
-      .json({
-        message: "User logout successfully",
-        success: true,
-      });
-  } catch (error) {
-    console.log(error);
-    res.status(500).json({ message: "Server error", success: false });
-  }
-};
+    const user=await User.findById(req.userId);
+    if (!user) return fail(res,401,"Session expired.");
+    res.json({success:true,user:publicUser(user)});
+  } catch(error) { next(error); }
+}
+export function logout(req,res) { res.clearCookie("token",cookieOptions()).json({success:true,message:"Signed out"}); }

@@ -1,77 +1,53 @@
-import React from 'react'
-import Navbar from './Navbar'
-import CreateExpense from './CreateExpense'
-import {
-    Select,
-    SelectContent,
-    SelectGroup,
-    SelectItem,
-
-    SelectTrigger,
-    SelectValue,
-} from "./select"
-import { useDispatch } from 'react-redux'
-import { setCategory, setMarkAsDone } from '../../redux/expenseSlice'
-import ExpenseTable from '../ExpenseTable'
-import useGetExpenses from '../../hooks/useGetExpenses'
-
-const Home = () => {
-    useGetExpenses();
-    const dispatch = useDispatch();
-    const handleCategory = (value) => {
-        dispatch(setCategory(value));
-
-    }
-    const handleDone = (value) => {
-        dispatch(setMarkAsDone(value));
-
-    }
-    return (
-        <div>
-            <Navbar />
-            <div className='max-w-6xl mx-auto mt-6'>
-                <div className='flex items-center justify-between mb-5 ml-[20px]'>
-                    <h2>Expense</h2>
-                    <CreateExpense />
-                </div>
-                <div className=' border border-black shadow-2xl shadow-gray-600/60 p-3 rounded-md w-[950px] ml-[150px]'>
-                    <div className='flex items-center gap-[5px] my-[5px] ml-[90px] '>
-                        <h4 className='font-medium text-lg '>Filter By:</h4>
-                        <Select onValueChange={handleCategory}>
-                            <SelectTrigger className="w-[180px]">
-                                <SelectValue placeholder="Category" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectGroup>
-
-                                    <SelectItem value="rent">Rent</SelectItem>
-                                    <SelectItem value="salary">Salary</SelectItem>
-                                    <SelectItem value="shopping">Shopping</SelectItem>
-                                    <SelectItem value="food">Food</SelectItem>
-                                    <SelectItem value="all">All</SelectItem>
-                                </SelectGroup>
-                            </SelectContent>
-                        </Select>
-                        <Select onValueChange={handleDone}>
-                            <SelectTrigger className="w-[180px]">
-                                <SelectValue placeholder="Mark As" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectGroup>
-
-                                    <SelectItem value="done">Done</SelectItem>
-                                    <SelectItem value="undone">Undone</SelectItem>
-                                    <SelectItem value="both">Both</SelectItem>
-
-                                </SelectGroup>
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    <ExpenseTable />
-                </div>
-            </div>
-        </div>
-    )
+import { useEffect,useMemo,useState } from "react";
+import { useDispatch,useSelector } from "react-redux";
+import { Wallet,Plus,Search,Download,LogOut,Receipt,Clock,CheckCircle2,Edit3,Trash2,X,ChartPie } from "lucide-react";
+import { toast } from "sonner";
+import { api,errorMessage } from "../../lib/api";
+import { setAuthUser } from "../../redux/authSlice";
+import { setExpenses } from "../../redux/expenseSlice";
+const categories=["food","rent","shopping","transport","utilities","health","salary","entertainment","others"];
+const labels={food:"Food",rent:"Rent",shopping:"Shopping",transport:"Transport",utilities:"Utilities",health:"Health",salary:"Salary",entertainment:"Entertainment",others:"Others"};
+const colors=["#07816e","#e19a36","#6366b5","#d56579","#36a9c9","#7ca052","#a785cd","#5585c5","#8797a4"];
+const money=value=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:2}).format(value||0);
+const dateOf=expense=>(expense.date||expense.createdAt||"").slice(0,10);
+const today=()=>new Date().toLocaleDateString("en-CA");
+const sum=items=>items.reduce((total,item)=>total+Number(item.amount),0);
+const title=value=>labels[value]||value;
+export default function Home(){
+  const dispatch=useDispatch(),user=useSelector(state=>state.auth.user),expenses=useSelector(state=>state.expense.expense);
+  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[retry,setRetry]=useState(0),[search,setSearch]=useState(""),[category,setCategory]=useState("all"),[status,setStatus]=useState("all"),[month,setMonth]=useState(""),[editor,setEditor]=useState(null),[busy,setBusy]=useState(false),[deleting,setDeleting]=useState(null),[sort,setSort]=useState("newest");
+  const sessionError=err=>{if(err.response?.status===401){dispatch(setExpenses([]));dispatch(setAuthUser(null));}return errorMessage(err);};
+  useEffect(()=>{let active=true;
+    api.get("/expense/getAll").then(({data})=>{if(active){dispatch(setExpenses(data.expense));setError("");}}).catch(err=>{if(active){setError(errorMessage(err));if(err.response?.status===401){dispatch(setExpenses([]));dispatch(setAuthUser(null));}}}).finally(()=>{if(active)setLoading(false);});
+    return ()=>{active=false;};
+  },[dispatch,retry]);
+  const scoped=useMemo(()=>expenses.filter(item=>!month||dateOf(item).startsWith(month)),[expenses,month]);
+  const filtered=useMemo(()=>scoped.filter(item=>(category==="all"||item.category===category)&&(status==="all"||item.done===(status==="paid"))&&(item.description+" "+item.category).toLowerCase().includes(search.toLowerCase())).sort((a,b)=>sort==="highest"?b.amount-a.amount:sort==="oldest"?dateOf(a).localeCompare(dateOf(b)):dateOf(b).localeCompare(dateOf(a))),[scoped,category,status,search,sort]);
+  const totals=useMemo(()=>Object.entries(scoped.reduce((acc,item)=>{acc[item.category]=(acc[item.category]||0)+Number(item.amount);return acc;},{})).sort((a,b)=>b[1]-a[1]),[scoped]);
+  const total=sum(scoped),paid=sum(scoped.filter(item=>item.done)),pending=total-paid;
+  const add=()=>setEditor({description:"",amount:"",category:"food",date:today()});
+  const edit=item=>setEditor({...item,date:dateOf(item)});
+  async function save(e){e.preventDefault();setBusy(true);try{
+    const payload={description:editor.description,amount:Number(editor.amount),category:editor.category,date:editor.date};
+    const {data}=editor._id?await api.put("/expense/update/"+editor._id,payload):await api.post("/expense/add",payload);
+    dispatch(setExpenses(editor._id?expenses.map(i=>i._id===editor._id?data.expense:i):[data.expense,...expenses]));toast.success(data.message);setEditor(null);
+  }catch(err){toast.error(sessionError(err));}finally{setBusy(false);}}
+  async function toggle(item){setBusy(true);try{const {data}=await api.put("/expense/"+item._id+"/done",{done:!item.done});dispatch(setExpenses(expenses.map(i=>i._id===item._id?data.expense:i)));toast.success(data.message);}catch(err){toast.error(sessionError(err));}finally{setBusy(false);}}
+  async function remove(){setBusy(true);try{await api.delete("/expense/remove/"+deleting._id);dispatch(setExpenses(expenses.filter(i=>i._id!==deleting._id)));toast.success("Expense deleted");setDeleting(null);}catch(err){toast.error(sessionError(err));}finally{setBusy(false);}}
+  async function logout(){try{await api.post("/user/logout");dispatch(setExpenses([]));dispatch(setAuthUser(null));}catch(err){toast.error(sessionError(err));}}
+  function exportCsv(){const escape=value=>'"'+String(value??"").replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';const rows=[["Description","Amount (INR)","Category","Date","Status"],...filtered.map(i=>[i.description,i.amount,title(i.category),dateOf(i),i.done?"Paid":"Pending"])].map(r=>r.map(escape).join(",")).join("\n");const url=URL.createObjectURL(new Blob([rows],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="spendwise-expenses.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  let end=0;const gradient=totals.map(([_,value],i)=>{const start=end;end+=total?value/total*100:0;return colors[i%colors.length]+" "+start+"% "+end+"%";}).join(",");
+  return <main className="dashboard">
+    <header className="topbar"><div className="brand"><span className="logo"><Wallet size={23}/></span>Spendwise</div><div className="user-area"><span className="user-avatar">{user.fullname?.[0]?.toUpperCase()}</span><span className="user-name">{user.fullname}</span><button onClick={logout} className="quiet" aria-label="Sign out"><LogOut size={17}/> <span>Sign out</span></button></div></header>
+    <div className="workspace"><section className="heading"><div><p className="eyebrow">PERSONAL FINANCE</p><h1>Your expenses</h1><p>Welcome, {user.fullname?.split(" ")[0]}. Here’s your spending overview.</p></div><button className="primary" onClick={add} disabled={loading||!!error}><Plus size={20}/> Add expense</button></section>
+    {loading?<div className="loading-box"><span className="spinner"/> Loading expenses…</div>:error?<div className="alert">{error} <button onClick={()=>{setLoading(true);setRetry(n=>n+1);}}>Retry</button></div>:<>
+    <section className="metric-grid">{[[Wallet,"Total expenses",total,"green"],[CheckCircle2,"Paid",paid,"blue"],[Clock,"Pending",pending,"amber"],[Receipt,"Transactions",scoped.length,"purple"]].map(([Icon,label,value,theme])=><article className="metric" key={label}><span className={"metric-icon "+theme}><Icon size={20}/></span><p>{label}</p><strong>{label==="Transactions"?value:money(value)}</strong></article>)}</section>
+    <section className="analytics card"><div className="section-title"><div><h2><ChartPie size={20}/> Spending breakdown</h2><p>Understand where your money goes.</p></div><label className="month-filter">Month<input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label>{month&&<button className="quiet" onClick={()=>setMonth("")}>Clear</button>}</div><div className="chart-content"><div className="donut" style={{background:total?"conic-gradient("+gradient+")":"#e9eeed"}}><div><small>Total</small><strong>{money(total)}</strong></div></div><div className="legend">{totals.length?totals.map(([cat,value],i)=><div className="legend-item" key={cat}><i style={{background:colors[i%colors.length]}}/><span>{title(cat)}</span><strong>{money(value)}</strong><small>{Math.round(value/total*100)}%</small></div>):<p className="muted">Add an expense to see your breakdown.</p>}</div></div></section>
+    <section className="card transactions"><div className="section-title"><div><h2>Transactions</h2><p>{filtered.length} expense{filtered.length===1?"":"s"} shown</p></div><button className="secondary" onClick={exportCsv} disabled={!filtered.length}><Download size={17}/> Export CSV</button></div><div className="filters"><div className="search"><Search size={18}/><input aria-label="Search expenses" placeholder="Search expenses" value={search} onChange={e=>setSearch(e.target.value)}/></div><select aria-label="Category" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All categories</option>{[...new Set([...categories,...expenses.map(i=>i.category)])].map(c=><option key={c} value={c}>{title(c)}</option>)}</select><select aria-label="Payment status" value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option><option value="paid">Paid</option><option value="pending">Pending</option></select><select aria-label="Sort expenses" value={sort} onChange={e=>setSort(e.target.value)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="highest">Highest amount</option></select></div>
+    {filtered.length?<div className="table-scroll"><table><thead><tr><th>Description</th><th>Category</th><th>Date</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filtered.map(item=><tr key={item._id}><td><strong>{item.description}</strong></td><td><span className="category-tag">{title(item.category)}</span></td><td>{dateOf(item)}</td><td className="amount">{money(item.amount)}</td><td><button disabled={busy} className={"status "+(item.done?"paid":"pending")} onClick={()=>toggle(item)} title="Toggle payment status">{item.done?<CheckCircle2 size={14}/>:<Clock size={14}/>} {item.done?"Paid":"Pending"}</button></td><td><div className="action-group"><button className="icon-button" disabled={busy} onClick={()=>edit(item)} aria-label={"Edit "+item.description}><Edit3 size={16}/></button><button className="icon-button danger" disabled={busy} onClick={()=>setDeleting(item)} aria-label={"Delete "+item.description}><Trash2 size={16}/></button></div></td></tr>)}</tbody></table></div>:<div className="empty"><Receipt size={38}/><h3>{scoped.length?"No matching expenses":"No expenses yet"}</h3><p>{scoped.length?"Try changing your filters.":"Add your first expense to start tracking your spending."}</p>{!scoped.length&&<button className="primary" onClick={add}><Plus size={18}/> Add expense</button>}</div>}
+    </section></>}
+    </div>
+    {editor&&<div className="overlay" onClick={()=>!busy&&setEditor(null)}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="editor-title" onClick={e=>e.stopPropagation()}><div className="section-title"><h2 id="editor-title">{editor._id?"Edit expense":"New expense"}</h2><button className="icon-button" disabled={busy} onClick={()=>setEditor(null)} aria-label="Close"><X size={20}/></button></div><form onSubmit={save}><label>Description<input required maxLength={150} autoFocus value={editor.description} placeholder="e.g. Groceries" onChange={e=>setEditor({...editor,description:e.target.value})}/></label><label>Amount (₹)<input required type="number" min=".01" max="1000000000" step=".01" value={editor.amount} onChange={e=>setEditor({...editor,amount:e.target.value})}/></label><label>Category<select value={editor.category} onChange={e=>setEditor({...editor,category:e.target.value})}>{[...new Set([...categories,editor.category])].map(c=><option key={c} value={c}>{title(c)}</option>)}</select></label><label>Date<input type="date" required value={editor.date} onChange={e=>setEditor({...editor,date:e.target.value})}/></label><div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={()=>setEditor(null)}>Cancel</button><button className="primary" disabled={busy}>{busy?"Saving…":"Save expense"}</button></div></form></section></div>}
+    {deleting&&<div className="overlay"><section className="modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">Delete expense?</h2><p>This will permanently remove “{deleting.description}”.</p><div className="modal-actions"><button className="secondary" disabled={busy} onClick={()=>setDeleting(null)}>Cancel</button><button className="delete-button" disabled={busy} onClick={remove}>{busy?"Deleting…":"Delete expense"}</button></div></section></div>}
+  </main>;
 }
-
-export default Home

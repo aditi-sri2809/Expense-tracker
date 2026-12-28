@@ -1,128 +1,66 @@
-// backend/database/controllers/expense.controller.js
+import mongoose from "mongoose";
 import { Expense } from "../../models/expense.models.js";
+const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
-// ✅ Add Expense
-export const addExpense = async (req, res) => {
-  try {
-    const { description, amount, category } = req.body;
-    const userId = req.userId; // ✅ fixed
-
-    if (!description || !amount || !category) {
-      return res.status(400).json({
-        message: "All fields are mandatory",
-        success: false,
-      });
-    }
-
-    const expense = await Expense.create({
-      description,
-      amount,
-      category,
-      userId,
-    });
-
-    return res.status(201).json({
-      message: "Expense added successfully",
-      success: true,
-      expense,
-    });
-  } catch (error) {
-    console.log(error);
-    return res.status(500).json({ message: "Server error", success: false });
+export function validateExpense(body = {}) {
+  const {description, amount, category, date} = body;
+  const value = typeof amount === "number" || (typeof amount === "string" && amount.trim()) ? Number(amount) : NaN;
+  if (typeof description !== "string" || !description.trim() || description.trim().length > 150) throw new Error("Enter a description of 1–150 characters.");
+  if (!Number.isFinite(value) || value < .01 || value > 1e9) throw new Error("Enter a valid positive amount.");
+  if (typeof category !== "string" || !category.trim() || category.trim().length > 40) throw new Error("Select a valid category.");
+  const fields = { description: description.trim(), amount: Math.round(value * 100) / 100, category: category.trim().toLowerCase() };
+  if (date !== undefined && date !== "") {
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Choose a valid date.");
+    const parsed = new Date(date + "T00:00:00.000Z");
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0,10) !== date) throw new Error("Choose a valid date.");
+    fields.date = parsed;
   }
-};
+  return fields;
+}
 
-// ✅ Get All expense (with filters)
-export const getAllExpense = async (req, res) => {
+export async function addExpense(req,res,next) {
+  let fields;
+  try { fields = validateExpense(req.body); } catch (error) { return fail(res,400,error.message); }
   try {
-    const userId = req.userId; // ✅ fixed
-    let category = req.query.category || "";
-    let done = req.query.done || "";
-
-    const query = { userId };
-
-    if (category.toLowerCase() !== "all" && category !== "") {
-      query.category = { $regex: category, $options: "i" };
-    }
-
-    if (done.toLowerCase() === "done") {
-      query.done = true;
-    } else if (done.toLowerCase() === "undone") {
-      query.done = false;
-    }
-
-    const expense = await Expense.find(query);
-
-    return res.status(200).json({
-      expense, // always return array
-      success: true,
-    });
-  } catch (error) {
-    console.log(error);
-    return res.status(500).json({ message: "Server error", success: false });
-  }
-};
-
-// ✅ Mark Expense as Done/Undone
-export const markAsDoneOrUndone = async (req, res) => {
+    const expense = await Expense.create({ ...fields, userId: req.userId });
+    res.status(201).json({ success:true, expense, message:"Expense added" });
+  } catch(error) { next(error); }
+}
+export async function getAllExpense(req,res,next) {
+  const { category, done } = req.query;
+  if ((category && typeof category !== "string") || (done && typeof done !== "string")) return fail(res,400,"Invalid filters.");
+  const query = { userId: req.userId };
+  if (category && category !== "all") query.category = category.toLowerCase();
+  if (done === "done" || done === "undone") query.done = done === "done";
+  try { res.json({success:true, expense:await Expense.find(query).sort({createdAt:-1}).lean()}); }
+  catch(error) { next(error); }
+}
+const ownerQuery = req => ({ _id:req.params.id, userId:req.userId });
+const validId = req => mongoose.isValidObjectId(req.params.id);
+export async function updateExpense(req,res,next) {
+  if (!validId(req)) return fail(res,400,"Invalid expense ID.");
+  let fields;
+  try { fields=validateExpense(req.body); } catch(error) { return fail(res,400,error.message); }
   try {
-    const expenseId = req.params.id;
-
-    const expense = await Expense.findById(expenseId);
-    if (!expense) {
-      return res.status(404).json({ message: "Expense not found", success: false });
-    }
-
-    expense.done = !expense.done; // toggle
-    await expense.save();
-
-    return res.status(200).json({
-      message: `Expense marked as ${expense.done ? "done" : "undone"}`,
-      success: true,
-      expense,
-    });
-  } catch (error) {
-    console.log(error);
-    return res.status(500).json({ message: "Server error", success: false });
-  }
-};
-
-// ✅ Remove Expense
-export const removeExpense = async (req, res) => {
+    const expense=await Expense.findOneAndUpdate(ownerQuery(req),fields,{new:true,runValidators:true});
+    if (!expense) return fail(res,404,"Expense not found.");
+    res.json({success:true,expense,message:"Expense updated"});
+  } catch(error) { next(error); }
+}
+export async function markAsDoneOrUndone(req,res,next) {
+  if (!validId(req)) return fail(res,400,"Invalid expense ID.");
+  if (typeof req.body?.done !== "boolean") return fail(res,400,"A boolean done status is required.");
   try {
-    const expenseId = req.params.id;
-    await Expense.findByIdAndDelete(expenseId);
-
-    return res.status(200).json({ message: "Expense removed", success: true });
-  } catch (error) {
-    console.log(error);
-    return res.status(500).json({ message: "Server error", success: false });
-  }
-};
-
-// ✅ Update Expense
-export const updateExpense = async (req, res) => {
+    const expense=await Expense.findOneAndUpdate(ownerQuery(req),{done:req.body.done},{new:true,runValidators:true});
+    if (!expense) return fail(res,404,"Expense not found.");
+    res.json({success:true,expense,message:expense.done?"Marked as paid":"Marked as pending"});
+  } catch(error) { next(error); }
+}
+export async function removeExpense(req,res,next) {
+  if (!validId(req)) return fail(res,400,"Invalid expense ID.");
   try {
-    const expenseId = req.params.id;
-    const { description, amount, category } = req.body;
-
-    const expense = await Expense.findByIdAndUpdate(
-      expenseId,
-      { description, amount, category },
-      { new: true }
-    );
-
-    if (!expense) {
-      return res.status(404).json({ message: "Expense not found", success: false });
-    }
-
-    return res.status(200).json({
-      message: "Expense updated successfully",
-      success: true,
-      expense,
-    });
-  } catch (error) {
-    console.log(error);
-    return res.status(500).json({ message: "Server error", success: false });
-  }
-};
+    const expense=await Expense.findOneAndDelete(ownerQuery(req));
+    if (!expense) return fail(res,404,"Expense not found.");
+    res.json({success:true,message:"Expense deleted"});
+  } catch(error) { next(error); }
+}
