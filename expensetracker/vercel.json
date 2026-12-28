@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci && npm ci --prefix frontend/my-project",
+  "buildCommand": "npm run build --prefix frontend/my-project",
+  "outputDirectory": "frontend/my-project/dist",
+  "rewrites": [
+    {
+      "source": "/api/v1/:route*",
+      "destination": "/api/handler?__apiRoute=:route"
+    },
+    {
+      "source": "/login",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/signup",
+      "destination": "/index.html"
+    }
+  ]
+}
